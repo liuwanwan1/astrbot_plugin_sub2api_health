@@ -16,10 +16,13 @@ from client import (  # noqa: E402
     SiteConfig,
     Sub2APIClient,
     Sub2APIError,
+    collect_sites,
     format_report,
     looks_like_url,
     normalize_base_url,
+    parse_s2a_args,
     parse_sites,
+    resolve_query,
     unwrap_envelope,
 )
 
@@ -60,9 +63,71 @@ class ParseSitesTests(unittest.TestCase):
         self.assertEqual(sites[0].base_url, DEPONIA)
         self.assertEqual(sites[0].email, "a@b.c")
 
+    def test_key_alias(self):
+        sites = parse_sites(
+            [
+                {
+                    "name": "x",
+                    "base_url": "https://www.deponia.me",
+                    "key": "eyJabc.def.ghi",
+                }
+            ]
+        )
+        self.assertEqual(sites[0].access_token, "eyJabc.def.ghi")
+
     def test_plain_url_list(self):
         sites = parse_sites(["https://www.deponia.me/monitor"])
         self.assertEqual(sites[0].base_url, DEPONIA)
+
+
+class CollectAndResolveTests(unittest.TestCase):
+    def test_parse_s2a_args(self):
+        self.assertEqual(parse_s2a_args(""), ("", ""))
+        self.assertEqual(parse_s2a_args("deponia"), ("deponia", ""))
+        self.assertEqual(
+            parse_s2a_args("https://www.deponia.me"),
+            ("https://www.deponia.me", ""),
+        )
+        self.assertEqual(
+            parse_s2a_args("https://www.deponia.me eyJhbG.xxx.yyy"),
+            ("https://www.deponia.me", "eyJhbG.xxx.yyy"),
+        )
+        self.assertEqual(
+            parse_s2a_args("https://www.deponia.me Bearer eyJhbG.xxx.yyy"),
+            ("https://www.deponia.me", "eyJhbG.xxx.yyy"),
+        )
+        self.assertEqual(
+            parse_s2a_args("deponia eyJhbG.xxx.yyy"),
+            ("deponia", "eyJhbG.xxx.yyy"),
+        )
+
+    def test_collect_top_level_url_and_key(self):
+        sites = collect_sites(
+            {
+                "site_url": "https://www.deponia.me/monitor",
+                "site_key": "Bearer eyJhbG.xxx.yyy",
+            }
+        )
+        self.assertEqual(len(sites), 1)
+        self.assertEqual(sites[0].base_url, DEPONIA)
+        self.assertEqual(sites[0].access_token, "eyJhbG.xxx.yyy")
+
+    def test_inline_key_overrides_saved_site(self):
+        saved = [
+            SiteConfig(
+                name="deponia",
+                base_url=DEPONIA,
+                access_token="old-token",
+            )
+        ]
+        picked = resolve_query(saved, DEPONIA, "eyJnew.a.b")
+        self.assertEqual(len(picked), 1)
+        self.assertEqual(picked[0].access_token, "eyJnew.a.b")
+
+    def test_adhoc_url_and_key(self):
+        picked = resolve_query([], "https://www.deponia.me", "demo-token")
+        self.assertEqual(picked[0].base_url, DEPONIA)
+        self.assertEqual(picked[0].access_token, "demo-token")
 
 
 class EnvelopeTests(unittest.TestCase):
@@ -125,7 +190,7 @@ class FormatReportTests(unittest.TestCase):
         self.assertIn("# deponia.me", text)
         self.assertIn("[打开渠道状态页](https://www.deponia.me/monitor)", text)
         self.assertIn("**渠道监控**：开启 (v2 · 90m)", text)
-        self.assertIn("普通用户登录", text)
+        self.assertIn("/s2a https://站点地址 Key", text)
         self.assertTrue(text.endswith("\n"))
 
 
@@ -249,6 +314,28 @@ class QuerySiteMockTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.dashboard_rows[0].sparkline, ["ok", "bad"])
         self.assertAlmostEqual(report.success_rate, 0.831)
         self.assertEqual(report.latency_ms, 5000.0)
+
+    async def test_sk_key_rejected_with_hint(self):
+        site = SiteConfig(
+            name="demo",
+            base_url="https://example.test",
+            access_token="sk-not-a-jwt",
+        )
+        client = Sub2APIClient()
+        client.health = AsyncMock(return_value={"status": "ok"})
+        client.public_settings = AsyncMock(
+            return_value={
+                "site_name": "demo",
+                "channel_monitor_enabled": True,
+                "channel_monitor_mode": "v2",
+            }
+        )
+        client.v2_snapshot = AsyncMock(side_effect=AuthRequiredError("Invalid token"))
+        client.v2_matrix = AsyncMock(side_effect=AuthRequiredError("Invalid token"))
+        client.v2_models = AsyncMock(side_effect=AuthRequiredError("Invalid token"))
+        report = await client.query_site(site)
+        self.assertTrue(report.auth_needed)
+        self.assertIn("不接受 API Key", report.error)
 
 
 if __name__ == "__main__":

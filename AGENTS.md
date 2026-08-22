@@ -4,9 +4,9 @@ An [AstrBot](https://github.com/AstrBotDevs/AstrBot) plugin that checks the heal
 (node availability, response latency, and monitor status) and reports results to chat platforms
 such as QQ.
 
-Commands: `/s2a`, `/sub2api`, `/渠道状态`. Configure Sub2API site URLs (for example `https://www.deponia.me`)
-in the plugin WebUI. Channel details require that site's login or JWT; public `/health` and
-`/api/v1/settings/public` work without auth.
+Commands: `/s2a`, `/sub2api`, `/渠道状态`. Fill **site URL** and **Key** (panel JWT / `auth_token`,
+not an `sk-` API key) in the plugin WebUI, or send `/s2a https://site Key`. The bot replies with a
+live channel-status dashboard image. Public `/health` and `/api/v1/settings/public` work without auth.
 
 ## Cursor Cloud specific instructions
 
@@ -41,7 +41,7 @@ commands (ruff, pytest, dashboard `pnpm dev`, etc.).
    Confirm it loaded via the `Loading plugin astrbot_plugin_sub2api_health` line in the logs.
 3. Tests: from `/workspace` run `~/astrbot/.venv/bin/python -m unittest tests/test_client.py tests/test_dashboard.py`
    (includes a live hit to `https://www.deponia.me` public APIs). Pillow is required for dashboard tests.
-4. Trigger `/s2a https://www.deponia.me` in dashboard Chat at `http://localhost:6185`. Without site credentials the
-   reply should show the site is online and channel monitor is v2, plus a login reminder. With credentials, the default
-   `reply_style=image` sends a TokensFree-style dark PNG. A leftover `helloworld`
+4. Trigger `/s2a` in dashboard Chat at `http://localhost:6185` after filling `site_url` + `site_key`
+   (or send `/s2a http://127.0.0.1:8765 demo-token` against a local mock). Without a Key the reply
+   reminds the user to paste the panel JWT. A leftover `helloworld`
    plugin may still exist under `~/astrbot/data/plugins/helloworld`.

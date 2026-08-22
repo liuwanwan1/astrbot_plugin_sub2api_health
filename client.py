@@ -14,7 +14,7 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 
 USER_AGENT = (
-    "astrbot_plugin_sub2api_health/0.3 "
+    "astrbot_plugin_sub2api_health/0.4 "
     "(+https://github.com/liuwanwan1/astrbot_plugin_sub2api_health)"
 )
 
@@ -70,6 +70,66 @@ def looks_like_url(text: str) -> bool:
     if "." in value and " " not in value and "/" not in value.split(".", 1)[0]:
         return True
     return False
+
+
+def strip_bearer(raw: str) -> str:
+    """Remove a leading `Bearer ` prefix from a pasted token."""
+
+    value = (raw or "").strip()
+    if value.lower().startswith("bearer "):
+        return value[7:].strip()
+    return value
+
+
+def looks_like_gateway_key(raw: str) -> bool:
+    """Return True if the value looks like an OpenAI-style API key (sk-...)."""
+
+    value = strip_bearer(raw).lower()
+    return value.startswith("sk-") or value.startswith("sk_")
+
+
+def looks_like_jwt(raw: str) -> bool:
+    """Return True if the value looks like a panel JWT."""
+
+    value = strip_bearer(raw)
+    return value.startswith("eyJ") and value.count(".") >= 2
+
+
+def looks_like_key(raw: str) -> bool:
+    """Return True if the token is likely a JWT, API key, or other secret."""
+
+    value = strip_bearer(raw)
+    if not value or "://" in value:
+        return False
+    if looks_like_jwt(value) or looks_like_gateway_key(value):
+        return True
+    return len(value) >= 24 and " " not in value
+
+
+def parse_s2a_args(raw: str) -> tuple[str, str]:
+    """Split `/s2a` remainder into `(target, key)`.
+
+    Examples:
+        `` -> ("", "")
+        `https://www.deponia.me` -> (url, "")
+        `https://www.deponia.me eyJ...` -> (url, jwt)
+        `https://www.deponia.me Bearer eyJ...` -> (url, jwt)
+        `deponia` -> ("deponia", "")
+        `deponia eyJ...` -> ("deponia", jwt)
+    """
+
+    text = (raw or "").strip()
+    if not text:
+        return "", ""
+    parts = text.split()
+    if looks_like_url(parts[0]):
+        creds = parts[1:]
+        if creds and creds[0].lower() == "bearer":
+            creds = creds[1:]
+        return parts[0], strip_bearer(" ".join(creds).strip())
+    if len(parts) >= 2 and looks_like_key(parts[-1]):
+        return " ".join(parts[:-1]), strip_bearer(parts[-1])
+    return text, ""
 
 
 def unwrap_envelope(payload: Any, status_code: int) -> Any:
@@ -440,8 +500,9 @@ class Sub2APIClient:
         return data if isinstance(data, dict) else {}
 
     async def resolve_token(self, site: SiteConfig) -> str:
-        if site.access_token.strip():
-            return site.access_token.strip()
+        token = strip_bearer(site.access_token)
+        if token:
+            return token
         if site.email.strip() and site.password:
             return await self.login(site.base_url, site.email.strip(), site.password)
         return ""
@@ -497,6 +558,11 @@ class Sub2APIClient:
         except AuthRequiredError as exc:
             report.auth_needed = True
             report.error = str(exc)
+            if looks_like_gateway_key(site.access_token):
+                report.error += (
+                    "。渠道状态接口不接受 API Key（sk- 开头），"
+                    "请改用面板 JWT（浏览器 F12 → Application → Local Storage → auth_token）"
+                )
         except Sub2APIError as exc:
             report.error = str(exc)
         return report
@@ -638,16 +704,122 @@ def parse_sites(raw_sites: Any) -> list[SiteConfig]:
             continue
         url = normalize_base_url(url_raw)
         name = str(item.get("name") or urlparse(url).netloc or f"site-{index}")
+        token = str(
+            item.get("key")
+            or item.get("site_key")
+            or item.get("access_token")
+            or item.get("token")
+            or ""
+        )
         sites.append(
             SiteConfig(
                 name=name,
                 base_url=url,
                 email=str(item.get("email") or ""),
                 password=str(item.get("password") or ""),
-                access_token=str(item.get("access_token") or ""),
+                access_token=strip_bearer(token),
             )
         )
     return sites
+
+
+def collect_sites(config: Any) -> list[SiteConfig]:
+    """Build the site list from plugin config (top-level URL/Key + sites)."""
+
+    getter = getattr(config, "get", None)
+    if not callable(getter):
+        return []
+    sites = parse_sites(getter("sites"))
+    url_raw = str(getter("site_url") or getter("url") or "").strip()
+    key = strip_bearer(str(getter("site_key") or getter("key") or "").strip())
+    if not url_raw:
+        if not key:
+            return sites
+        return [
+            SiteConfig(
+                name=site.name,
+                base_url=site.base_url,
+                email=site.email,
+                password=site.password,
+                access_token=site.access_token or key,
+            )
+            for site in sites
+        ]
+    url = normalize_base_url(url_raw)
+    primary = SiteConfig(
+        name=urlparse(url).netloc,
+        base_url=url,
+        access_token=key,
+    )
+    rest: list[SiteConfig] = []
+    for site in sites:
+        if site.base_url.rstrip("/") == url:
+            if not primary.access_token:
+                primary.access_token = site.access_token
+            if not primary.email:
+                primary.email = site.email
+                primary.password = site.password
+            if site.name:
+                primary.name = site.name
+            continue
+        rest.append(site)
+    return [primary, *rest]
+
+
+def resolve_query(
+    sites: list[SiteConfig], target: str, key: str = ""
+) -> list[SiteConfig]:
+    """Pick sites for one `/s2a` invocation. Inline key overrides saved credentials."""
+
+    key = strip_bearer(key)
+    text = (target or "").strip()
+    if not text:
+        if key and len(sites) == 1:
+            site = sites[0]
+            return [
+                SiteConfig(
+                    name=site.name,
+                    base_url=site.base_url,
+                    email=site.email,
+                    password=site.password,
+                    access_token=key,
+                )
+            ]
+        return list(sites)
+    if looks_like_url(text):
+        url = normalize_base_url(text)
+        for site in sites:
+            if site.base_url.rstrip("/") == url:
+                return [
+                    SiteConfig(
+                        name=site.name,
+                        base_url=url,
+                        email="" if key else site.email,
+                        password="" if key else site.password,
+                        access_token=key or site.access_token,
+                    )
+                ]
+        return [
+            SiteConfig(
+                name=urlparse(url).netloc,
+                base_url=url,
+                access_token=key,
+            )
+        ]
+    lowered = text.lower()
+    matched = [site for site in sites if site.name.lower() == lowered]
+    if not key:
+        return matched
+    return [
+        SiteConfig(
+            name=site.name,
+            base_url=site.base_url,
+            email=site.email,
+            password=site.password,
+            access_token=key,
+        )
+        for site in matched
+    ]
 
 
 def _append_rows(
@@ -699,8 +871,8 @@ def format_report(report: SiteReport) -> str:
         lines.append("这就是网页 `/monitor` 上的渠道状态，需要普通用户登录后才能读取。")
         lines.append("")
         lines.append(
-            "请在插件配置填写该站邮箱/密码（会自动换 JWT），"
-            "或从浏览器 Local Storage 的 `auth_token` 复制到 JWT。"
+            "请在插件配置填写 **站点 URL** 和 **Key**（浏览器 Local Storage 的 `auth_token`，"
+            "不是 `sk-` API Key），或发送：`/s2a https://站点地址 Key`"
         )
         lines.append("")
     if report.error:

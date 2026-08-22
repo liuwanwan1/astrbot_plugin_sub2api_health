@@ -1,12 +1,26 @@
 {
+  "site_url": {
+    "description": "站点 URL",
+    "type": "string",
+    "default": "",
+    "obvious_hint": true,
+    "hint": "Sub2API 网站根地址，例如 https://www.deponia.me（不要带 /monitor）"
+  },
+  "site_key": {
+    "description": "Key",
+    "type": "string",
+    "default": "",
+    "obvious_hint": true,
+    "hint": "面板 JWT。浏览器打开站点并登录后，F12 → Application → Local Storage → auth_token。不要填 sk- 开头的 API Key。"
+  },
   "sites": {
     "type": "template_list",
-    "description": "要查询的 Sub2API 站点",
-    "hint": "每项填写站点根地址，例如 https://www.deponia.me。渠道明细需要该站点的登录账号或 JWT。",
+    "description": "额外站点（可选，多站点时使用）",
+    "hint": "只查一个站时填上面的 URL 和 Key 即可。这里用于再加其它站点。",
     "templates": {
       "site": {
         "name": "Sub2API 站点",
-        "hint": "填写渠道状态页所属网站的根 URL",
+        "hint": "填写渠道状态页所属网站的根 URL 和 Key",
         "display_item": "name",
         "hide_hint_in_list": true,
         "items": {
@@ -20,26 +34,25 @@
             "description": "站点地址",
             "type": "string",
             "default": "https://www.deponia.me",
-            "obvious_hint": true,
-            "hint": "Sub2API 网站根地址，不要带 /monitor 路径。例如 https://www.deponia.me"
+            "hint": "Sub2API 网站根地址，不要带 /monitor 路径"
+          },
+          "key": {
+            "description": "Key",
+            "type": "string",
+            "default": "",
+            "hint": "面板 JWT（auth_token）。优先于邮箱密码"
           },
           "email": {
-            "description": "登录邮箱",
+            "description": "登录邮箱（可选）",
             "type": "string",
             "default": "",
-            "hint": "Sub2API 的渠道监控接口需要登录。不填则只能看到站点是否在线、监控是否开启。"
+            "hint": "没有 Key 时可用邮箱+密码自动换 JWT"
           },
           "password": {
-            "description": "登录密码",
+            "description": "登录密码（可选）",
             "type": "string",
             "default": "",
-            "hint": "与邮箱一起用于 POST /api/v1/auth/login 换取 JWT"
-          },
-          "access_token": {
-            "description": "JWT（可选）",
-            "type": "string",
-            "default": "",
-            "hint": "若已有 access_token 可直接填写，优先于邮箱密码"
+            "hint": "与邮箱一起用于 POST /api/v1/auth/login"
           }
         }
       }
@@ -63,6 +76,6 @@
     "type": "string",
     "default": "image",
     "options": ["image", "markdown", "both"],
-    "hint": "image=深色监测图（类似 TokensFree 状态页）；markdown=QQ 可复制的 Markdown 文本；both=先图后文"
+    "hint": "image=深色实时监测图；markdown=文本；both=先图后文"
   }
 }
