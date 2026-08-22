@@ -1,0 +1,61 @@
+{
+  "sites": {
+    "type": "template_list",
+    "description": "要查询的 Sub2API 站点",
+    "hint": "每项填写站点根地址，例如 https://www.deponia.me。渠道明细需要该站点的登录账号或 JWT。",
+    "templates": {
+      "site": {
+        "name": "Sub2API 站点",
+        "hint": "填写渠道状态页所属网站的根 URL",
+        "display_item": "name",
+        "hide_hint_in_list": true,
+        "items": {
+          "name": {
+            "description": "显示名称",
+            "type": "string",
+            "default": "deponia",
+            "hint": "用于 /s2a 指定站点，例如 /s2a deponia"
+          },
+          "base_url": {
+            "description": "站点地址",
+            "type": "string",
+            "default": "https://www.deponia.me",
+            "obvious_hint": true,
+            "hint": "Sub2API 网站根地址，不要带 /monitor 路径。例如 https://www.deponia.me"
+          },
+          "email": {
+            "description": "登录邮箱",
+            "type": "string",
+            "default": "",
+            "hint": "Sub2API 的渠道监控接口需要登录。不填则只能看到站点是否在线、监控是否开启。"
+          },
+          "password": {
+            "description": "登录密码",
+            "type": "string",
+            "default": "",
+            "hint": "与邮箱一起用于 POST /api/v1/auth/login 换取 JWT"
+          },
+          "access_token": {
+            "description": "JWT（可选）",
+            "type": "string",
+            "default": "",
+            "hint": "若已有 access_token 可直接填写，优先于邮箱密码"
+          }
+        }
+      }
+    }
+  },
+  "timeout_seconds": {
+    "description": "请求超时（秒）",
+    "type": "int",
+    "default": 20,
+    "hint": "访问 Sub2API 站点的 HTTP 超时时间"
+  },
+  "v2_range": {
+    "description": "V2 监控时间窗口",
+    "type": "string",
+    "default": "90m",
+    "options": ["90m", "24h", "7d", "30d"],
+    "hint": "仅当站点 channel_monitor_mode=v2 时生效"
+  }
+}

@@ -1,2 +1,56 @@
 # astrbot_plugin_sub2api_health
-AstrBot 插件：一键查询 Sub2API 渠道健康状态。支持批量检测节点可用性、响应延迟及订阅链接有效性，结果QQ等平台，助力 API 服务稳定性监控。
+
+AstrBot 插件：按站点 URL 查询 [Sub2API](https://github.com/Wei-Shaw/sub2api) 的可用渠道和渠道状态。
+
+灵感与接口来源：[Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的用户渠道监控页（`/monitor`）及其 REST API。本插件不包含 Sub2API 源码。
+
+## 能做什么
+
+在 AstrBot 插件配置里填入 Sub2API 网站地址，例如 `https://www.deponia.me`，然后在聊天中发送：
+
+```
+/s2a
+/s2a https://www.deponia.me
+/s2a deponia
+```
+
+别名：`/sub2api`、`/渠道状态`。
+
+插件会：
+
+1. 访问站点 `/health` 与公开配置 `/api/v1/settings/public`，确认这是 Sub2API、渠道监控是否开启、当前是 V1 还是 V2。
+2. 若配置了该站点的登录邮箱/密码（或 JWT），再拉取渠道列表与健康状态：
+   - **V1**（主动探活）：`GET /api/v1/channel-monitors`
+   - **V2**（被动监控，deponia.me 当前即为此模式）：`GET /api/v1/channel-monitor-v2/snapshot` 与 `/matrix?group_by=platform_group`
+
+> 重要：Sub2API **没有公开的免登录渠道状态接口**。只填网址可以确认站点在线、监控开关和模式；要看到具体渠道（如 Claude/OpenAI 分组是否 healthy）必须用该站账号登录。
+
+## 配置
+
+在 AstrBot WebUI → 插件 → Sub2API 渠道状态：
+
+| 字段 | 说明 |
+|------|------|
+| 显示名称 | 用于 `/s2a 名称` 指定站点 |
+| 站点地址 | 根 URL，例如 `https://www.deponia.me`（不要填 `/monitor`） |
+| 登录邮箱 / 密码 | 用于 `POST /api/v1/auth/login` |
+| JWT（可选） | 已有 `access_token` 时可直接填，优先于账号密码 |
+| V2 监控时间窗口 | `90m` / `24h` / `7d` / `30d` |
+
+## 开发
+
+按 [AstrBot 插件开发指南](https://docs.astrbot.app/dev/star/plugin-new.html)，把本仓库放到 `AstrBot/data/plugins/` 后启动 AstrBot。
+
+```bash
+# 在已有 AstrBot 主机中加载
+ln -s /path/to/astrbot_plugin_sub2api_health ~/astrbot/data/plugins/astrbot_plugin_sub2api_health
+cd ~/astrbot && uv run main.py
+```
+
+测试：
+
+```bash
+python -m unittest tests/test_client.py
+```
+
+网络请求使用 `httpx`（异步），不使用 `requests`。
