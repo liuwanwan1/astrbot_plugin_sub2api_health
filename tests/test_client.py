@@ -104,10 +104,11 @@ class FormatReportTests(unittest.TestCase):
                 auth_needed=True,
             )
         )
-        self.assertIn("deponia.me", text)
-        self.assertIn("开启 (v2 · 90m)", text)
-        self.assertIn("/monitor", text)
+        self.assertIn("# deponia.me", text)
+        self.assertIn("[打开渠道状态页](https://www.deponia.me/monitor)", text)
+        self.assertIn("**渠道监控**：开启 (v2 · 90m)", text)
         self.assertIn("普通用户登录", text)
+        self.assertTrue(text.endswith("\n"))
 
 
 class LiveDeponiaTests(unittest.IsolatedAsyncioTestCase):
@@ -139,7 +140,7 @@ class LiveDeponiaTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(report.auth_needed)
         self.assertFalse(report.channels)
         text = format_report(report)
-        self.assertIn("https://www.deponia.me/monitor", text)
+        self.assertIn("[打开渠道状态页](https://www.deponia.me/monitor)", text)
         self.assertIn("普通用户登录", text)
 
 
@@ -203,12 +204,16 @@ class QuerySiteMockTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(report.channels), 1)
         self.assertEqual(report.channels[0].title, "openai / PLUS PRO 混池, plus居多")
         text = format_report(report)
+        self.assertIn("# demo", text)
+        self.assertIn("## 渠道", text)
+        self.assertIn("## 模型", text)
         self.assertIn("成功率 83.1%", text)
         self.assertIn("首Token 5.0s", text)
         self.assertIn("缓存 93.0%", text)
         self.assertIn("健康(92)", text)
-        self.assertIn("openai | gpt-5.6-sol", text)
+        self.assertIn("`openai | gpt-5.6-sol`", text)
         self.assertIn("需关注(61)", text)
+        self.assertTrue(text.endswith("\n"))
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ AstrBot 插件：按站点 URL 查询 [Sub2API](https://github.com/Wei-Shaw/sub2
    - 顶部汇总：`GET /api/v1/channel-monitor-v2/snapshot`
    - **V1** 探活列表：`GET /api/v1/channel-monitors`
 
-输出字段与网页一致：成功率（`1 - error_rate`）、首 Token P50、缓存率、健康/需关注/异常/无流量。
+输出为 **Markdown 文本**（关闭 AstrBot 长文本转图片）。QQ 官方机器人若已开通原生 Markdown 权限会按 Markdown 渲染；NapCat / 协议端会显示 Markdown 原文，不再发成图片。
 
 > 重要：Sub2API **没有公开的免登录渠道状态接口**。只填网址可以确认站点在线、监控开关和模式；要看到具体渠道（如 Claude/OpenAI 分组是否 healthy）必须用该站账号登录。
 

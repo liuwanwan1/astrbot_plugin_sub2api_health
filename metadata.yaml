@@ -2,7 +2,7 @@ name: astrbot_plugin_sub2api_health
 display_name: Sub2API 渠道状态
 short_desc: 按站点 URL 查询 Sub2API 可用渠道与健康状态
 desc: 填写 Sub2API 站点地址（如 https://www.deponia.me），一键查询渠道可用性、延迟与健康状态。支持 V1 主动探活与 V2 被动监控。
-version: v0.1.0
+version: v0.1.1
 author: liuwanwan
 repo: https://github.com/liuwanwan1/astrbot_plugin_sub2api_health
 astrbot_version: ">=4.10.4"

@@ -545,21 +545,30 @@ def _append_rows(
 ) -> None:
     if not rows:
         return
-    lines.append(heading)
+    lines.append(f"## {heading}")
+    lines.append("")
     for row in rows[:limit]:
-        extra = f"  {row.extra}" if row.extra else ""
-        lines.append(f"- {row.title}  [{row.status}]{extra}")
+        title = row.title.replace("`", "'")
+        status = row.status.replace("`", "'")
+        lines.append(f"- `{title}` **{status}**")
+        if row.extra:
+            lines.append(f"  {row.extra}")
     if len(rows) > limit:
+        lines.append("")
         lines.append(f"... 还有 {len(rows) - limit} 条未显示")
+    lines.append("")
 
 
 def format_report(report: SiteReport) -> str:
-    """Render a SiteReport as chat text, matching /monitor columns."""
+    """Render a SiteReport as Markdown for chat (QQ native md / plain md text)."""
 
     monitor_url = f"{report.base_url}/monitor"
-    lines = [f"【{report.site_name}】{monitor_url}"]
+    lines = [f"# {report.site_name}", ""]
     if report.site_subtitle:
-        lines.append(report.site_subtitle)
+        lines.append(f"> {report.site_subtitle}")
+        lines.append("")
+    lines.append(f"[打开渠道状态页]({monitor_url})")
+    lines.append("")
     online = "在线" if report.online else "离线"
     if report.monitor_enabled is None:
         monitor = "未知"
@@ -569,17 +578,22 @@ def format_report(report: SiteReport) -> str:
         monitor = f"开启 ({mode} · {window})"
     else:
         monitor = "关闭"
-    lines.append(f"站点: {online} | 渠道监控: {monitor}")
+    lines.append(f"- **站点**：{online}")
+    lines.append(f"- **渠道监控**：{monitor}")
     if report.overall:
-        lines.append(f"整体: {report.overall}")
-    _append_rows(lines, "渠道:", report.channels)
-    _append_rows(lines, "模型:", report.models)
+        lines.append(f"- **整体**：{report.overall}")
+    lines.append("")
+    _append_rows(lines, "渠道", report.channels)
+    _append_rows(lines, "模型", report.models)
     if report.auth_needed and not report.channels and not report.models:
+        lines.append("这就是网页 `/monitor` 上的渠道状态，需要普通用户登录后才能读取。")
+        lines.append("")
         lines.append(
-            "这就是网页 /monitor 上的渠道状态，需要普通用户登录后才能读取。\n"
             "请在插件配置填写该站邮箱/密码（会自动换 JWT），"
-            "或从浏览器 Local Storage 的 auth_token 复制到 JWT。"
+            "或从浏览器 Local Storage 的 `auth_token` 复制到 JWT。"
         )
+        lines.append("")
     if report.error:
-        lines.append(f"说明: {report.error}")
-    return "\n".join(lines)
+        lines.append(f"**说明**：{report.error}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
