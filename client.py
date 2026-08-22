@@ -14,7 +14,7 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 
 USER_AGENT = (
-    "astrbot_plugin_sub2api_health/0.4 "
+    "astrbot_plugin_sub2api_health/0.5 "
     "(+https://github.com/liuwanwan1/astrbot_plugin_sub2api_health)"
 )
 
