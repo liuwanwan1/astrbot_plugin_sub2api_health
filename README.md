@@ -16,12 +16,16 @@ AstrBot 插件：按站点 URL 查询 [Sub2API](https://github.com/Wei-Shaw/sub2
 
 别名：`/sub2api`、`/渠道状态`。
 
-插件会：
+插件会读取网页 `/monitor` 上同一套数据：
 
 1. 访问站点 `/health` 与公开配置 `/api/v1/settings/public`，确认这是 Sub2API、渠道监控是否开启、当前是 V1 还是 V2。
-2. 若配置了该站点的登录邮箱/密码（或 JWT），再拉取渠道列表与健康状态：
-   - **V1**（主动探活）：`GET /api/v1/channel-monitors`
-   - **V2**（被动监控，deponia.me 当前即为此模式）：`GET /api/v1/channel-monitor-v2/snapshot` 与 `/matrix?group_by=platform_group`
+2. 若配置了该站点的登录邮箱/密码（或 JWT），再拉取 **渠道状态页** 的表格：
+   - **V2 渠道维度**（deponia.me 当前模式）：`GET /api/v1/channel-monitor-v2/matrix?group_by=platform_group`
+   - **V2 模型**：`GET /api/v1/channel-monitor-v2/models`
+   - 顶部汇总：`GET /api/v1/channel-monitor-v2/snapshot`
+   - **V1** 探活列表：`GET /api/v1/channel-monitors`
+
+输出字段与网页一致：成功率（`1 - error_rate`）、首 Token P50、缓存率、健康/需关注/异常/无流量。
 
 > 重要：Sub2API **没有公开的免登录渠道状态接口**。只填网址可以确认站点在线、监控开关和模式；要看到具体渠道（如 Claude/OpenAI 分组是否 healthy）必须用该站账号登录。
 

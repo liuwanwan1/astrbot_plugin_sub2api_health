@@ -78,6 +78,18 @@ class EnvelopeTests(unittest.TestCase):
             )
 
 
+class FormatHelperTests(unittest.TestCase):
+    def test_monitor_page_numbers(self):
+        from client import format_ms, health_label, success_rate_from_error
+
+        self.assertEqual(success_rate_from_error(0.169), "83.1%")
+        self.assertEqual(format_ms(5000), "5.0s")
+        self.assertEqual(format_ms(320), "320ms")
+        self.assertEqual(health_label({"score": 37.9}), "异常(37)")
+        self.assertEqual(health_label({"score": 88}), "健康(88)")
+        self.assertEqual(health_label({"overall": "unknown"}), "无流量")
+
+
 class FormatReportTests(unittest.TestCase):
     def test_auth_needed_message(self):
         from client import SiteReport
@@ -93,8 +105,9 @@ class FormatReportTests(unittest.TestCase):
             )
         )
         self.assertIn("deponia.me", text)
-        self.assertIn("开启 (v2)", text)
-        self.assertIn("需要登录", text)
+        self.assertIn("开启 (v2 · 90m)", text)
+        self.assertIn("/monitor", text)
+        self.assertIn("普通用户登录", text)
 
 
 class LiveDeponiaTests(unittest.IsolatedAsyncioTestCase):
@@ -126,8 +139,8 @@ class LiveDeponiaTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(report.auth_needed)
         self.assertFalse(report.channels)
         text = format_report(report)
-        self.assertIn("https://www.deponia.me", text)
-        self.assertIn("需要登录", text)
+        self.assertIn("https://www.deponia.me/monitor", text)
+        self.assertIn("普通用户登录", text)
 
 
 class QuerySiteMockTests(unittest.IsolatedAsyncioTestCase):
@@ -147,25 +160,55 @@ class QuerySiteMockTests(unittest.IsolatedAsyncioTestCase):
         client.v2_snapshot = AsyncMock(
             return_value={
                 "health": {"overall": "healthy", "score": 90},
-                "metrics": {"error_rate": 0.01},
+                "metrics": {
+                    "error_rate": 0.169,
+                    "cache_rate": 0.93,
+                    "ttft": {"p50_ms": 5000, "avg_ms": 6000, "p90_ms": 15000},
+                },
             }
         )
         client.v2_matrix = AsyncMock(
             return_value={
                 "items": [
                     {
-                        "platform": "anthropic",
-                        "group_name": "default",
-                        "health": {"overall": "healthy", "score": 88},
-                        "metrics": {"error_rate": 0.0, "request_count": 12},
+                        "platform": "openai",
+                        "group_name": "PLUS PRO 混池, plus居多",
+                        "health": {"overall": "healthy", "score": 92},
+                        "metrics": {
+                            "error_rate": 0.0,
+                            "cache_rate": 0.945,
+                            "ttft": {"p50_ms": 5000},
+                        },
+                    }
+                ]
+            }
+        )
+        client.v2_models = AsyncMock(
+            return_value={
+                "items": [
+                    {
+                        "platform": "openai",
+                        "model": "gpt-5.6-sol",
+                        "health": {"overall": "warning", "score": 61},
+                        "metrics": {
+                            "error_rate": 0.203,
+                            "cache_rate": 0.934,
+                            "ttft": {"p50_ms": 8000},
+                        },
                     }
                 ]
             }
         )
         report = await client.query_site(site, v2_range="90m")
         self.assertEqual(len(report.channels), 1)
-        self.assertEqual(report.channels[0].title, "anthropic / default")
-        self.assertIn("healthy", format_report(report))
+        self.assertEqual(report.channels[0].title, "openai / PLUS PRO 混池, plus居多")
+        text = format_report(report)
+        self.assertIn("成功率 83.1%", text)
+        self.assertIn("首Token 5.0s", text)
+        self.assertIn("缓存 93.0%", text)
+        self.assertIn("健康(92)", text)
+        self.assertIn("openai | gpt-5.6-sol", text)
+        self.assertIn("需关注(61)", text)
 
 
 if __name__ == "__main__":

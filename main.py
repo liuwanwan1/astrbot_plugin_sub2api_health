@@ -70,7 +70,7 @@ class Sub2APIHealthPlugin(Star):
 
     @filter.command("s2a", alias={"sub2api", "渠道状态"})
     async def s2a(self, event: AstrMessageEvent, target: str = ""):
-        """查询 Sub2API 站点的可用渠道和渠道状态。可跟站点名或 URL，例如 /s2a https://www.deponia.me"""
+        """查询网页 /monitor 上的渠道状态。可跟站点名或 URL，例如 /s2a https://www.deponia.me"""
 
         try:
             selected = self._match_sites(target)
