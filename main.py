@@ -17,6 +17,7 @@ try:
         resolve_query,
     )
     from .dashboard import render_dashboard
+    from .image_channel import generate_status_image, parse_image_channel
 except ImportError:  # pragma: no cover - loaded as a loose module
     from client import (
         Sub2APIClient,
@@ -27,13 +28,14 @@ except ImportError:  # pragma: no cover - loaded as a loose module
         resolve_query,
     )
     from dashboard import render_dashboard
+    from image_channel import generate_status_image, parse_image_channel
 
 
 @register(
     "astrbot_plugin_sub2api_health",
     "liuwanwan",
-    "按站点 URL + Key 查询 Sub2API 实时渠道状态图",
-    "0.4.0",
+    "按监测数据 + 独立生图渠道调用模型生成渠道状态图",
+    "0.5.0",
     "https://github.com/liuwanwan1/astrbot_plugin_sub2api_health",
 )
 class Sub2APIHealthPlugin(Star):
@@ -67,12 +69,28 @@ class Sub2APIHealthPlugin(Star):
         return event.plain_result(body).use_t2i(False).use_markdown(True)
 
     async def _reply_dashboard(self, event: AstrMessageEvent, report):
-        path = await asyncio.to_thread(render_dashboard, report)
+        channel = parse_image_channel(self.config)
+        path = None
+        if channel:
+            logger.info(
+                "Generating status image via dedicated image channel model=%s url=%s",
+                channel.model,
+                channel.generations_url(),
+            )
+            try:
+                path = await generate_status_image(channel, report)
+            except Exception as exc:
+                logger.exception("Dedicated image channel failed")
+                if not channel.fallback_local:
+                    raise Sub2APIError(f"生图渠道调用失败: {exc}") from exc
+                logger.info("Falling back to local dashboard renderer")
+        if not path:
+            path = await asyncio.to_thread(render_dashboard, report)
         return event.image_result(path).use_t2i(False)
 
     @filter.command("s2a", alias={"sub2api", "渠道状态"})
     async def s2a(self, event: AstrMessageEvent, args: GreedyStr):
-        """查实时渠道状态图。可填插件里的 URL+Key，或发送 /s2a https://站点 Key"""
+        """查实时渠道状态图。监测用面板 JWT；生图用独立 URL + sk- Key + 模型。"""
 
         try:
             target, key = parse_s2a_args(str(args or ""))
@@ -85,10 +103,11 @@ class Sub2APIHealthPlugin(Star):
             yield self._reply(
                 event,
                 "还没有可查询的站点。\n\n"
-                "1. 在插件配置填写 **站点 URL** 和 **Key**，然后发送 `/s2a`\n"
-                "2. 或直接发送：`/s2a https://www.deponia.me Key`\n\n"
-                "Key 是面板 JWT（浏览器 Local Storage 的 `auth_token`），"
-                "不是 `sk-` 开头的 API Key。建议写在插件配置里，不要发到群聊。",
+                "1. 在插件配置填写监测站点的 **URL** 和面板 **JWT**（拉实时数据）\n"
+                "2. 再单独填写 **生图渠道** 的 API URL、sk- Key、模型名（调用你的生图模型）\n"
+                "3. 或直接发送：`/s2a https://www.deponia.me 面板JWT`\n\n"
+                "监测 Key 是 Local Storage 的 `auth_token`；生图 Key 才是 `sk-` API Key。"
+                "不要把 sk- 发到群聊。",
             )
             return
 
@@ -109,8 +128,9 @@ class Sub2APIHealthPlugin(Star):
                 try:
                     yield await self._reply_dashboard(event, report)
                     sent_image = True
-                except Exception:
+                except Exception as exc:
                     logger.exception("Failed to render channel-status dashboard")
+                    text = f"生图失败: {exc}\n\n{text}"
             if style in {"markdown", "both"} or not sent_image or report.auth_needed:
                 yield self._reply(event, text)
 

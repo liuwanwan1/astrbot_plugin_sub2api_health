@@ -1,26 +1,26 @@
 {
   "site_url": {
-    "description": "站点 URL",
+    "description": "【监测站点】URL",
     "type": "string",
     "default": "",
     "obvious_hint": true,
-    "hint": "Sub2API 网站根地址，例如 https://www.deponia.me（不要带 /monitor）"
+    "hint": "用来拉 /monitor 实时数据的网站根地址，例如 https://www.deponia.me（不要带 /monitor）。这不是生图接口。"
   },
   "site_key": {
-    "description": "Key",
+    "description": "【监测站点】Key（面板 JWT）",
     "type": "string",
     "default": "",
     "obvious_hint": true,
-    "hint": "面板 JWT。浏览器打开站点并登录后，F12 → Application → Local Storage → auth_token。不要填 sk- 开头的 API Key。"
+    "hint": "读渠道状态用面板 JWT，不是 sk-。浏览器打开站点并登录后：F12 → Application → Local Storage → auth_token。"
   },
   "sites": {
     "type": "template_list",
-    "description": "额外站点（可选，多站点时使用）",
-    "hint": "只查一个站时填上面的 URL 和 Key 即可。这里用于再加其它站点。",
+    "description": "额外监测站点（可选，多站点时使用）",
+    "hint": "只查一个站时填上面的监测 URL 和 JWT 即可。这里用于再加其它监测站点。",
     "templates": {
       "site": {
         "name": "Sub2API 站点",
-        "hint": "填写渠道状态页所属网站的根 URL 和 Key",
+        "hint": "填写渠道状态页所属网站的根 URL 和面板 JWT",
         "display_item": "name",
         "hide_hint_in_list": true,
         "items": {
@@ -58,11 +58,58 @@
       }
     }
   },
+  "image_channel": {
+    "description": "【生图渠道】独立调用你的生图模型",
+    "type": "object",
+    "obvious_hint": true,
+    "hint": "专门用来生成渠道状态图。与上面的监测站点分开：监测填面板 JWT；这里填生图分组的 API URL、sk- Key、模型名。三项都填才会走模型生图，否则用本地 Pillow 图。",
+    "items": {
+      "url": {
+        "description": "生图 API URL",
+        "type": "string",
+        "default": "",
+        "obvious_hint": true,
+        "hint": "OpenAI 兼容生图接口根地址，例如 https://www.deponia.me 或 https://www.deponia.me/v1。插件会请求 POST /v1/images/generations。可以和监测站点同一个站，也可以是别的网关。"
+      },
+      "key": {
+        "description": "生图 API Key",
+        "type": "string",
+        "default": "",
+        "obvious_hint": true,
+        "hint": "sk- 开头的 API Key，绑定到允许生图的分组/渠道。不要填面板 JWT，也不要把 Key 发到群聊。"
+      },
+      "model": {
+        "description": "生图模型名",
+        "type": "string",
+        "default": "",
+        "obvious_hint": true,
+        "hint": "该生图渠道里的模型 ID，例如 dall-e-3、gpt-image-1，或你在 Sub2API 里配置的生图模型名。"
+      },
+      "size": {
+        "description": "图片尺寸（可选）",
+        "type": "string",
+        "default": "",
+        "hint": "传给生图接口的 size，例如 1792x1024。留空则由模型默认。"
+      },
+      "timeout_seconds": {
+        "description": "生图超时（秒）",
+        "type": "int",
+        "default": 90,
+        "hint": "调用 /v1/images/generations 的超时。生图通常比拉监测数据更久。"
+      },
+      "fallback_local": {
+        "description": "生图失败时回退本地图",
+        "type": "bool",
+        "default": true,
+        "hint": "模型调用失败时，用插件内置 Pillow 深色监测图顶上。关闭则只回报错+Markdown。"
+      }
+    }
+  },
   "timeout_seconds": {
-    "description": "请求超时（秒）",
+    "description": "监测请求超时（秒）",
     "type": "int",
     "default": 20,
-    "hint": "访问 Sub2API 站点的 HTTP 超时时间"
+    "hint": "访问 Sub2API 监测接口的 HTTP 超时时间"
   },
   "v2_range": {
     "description": "V2 监控时间窗口",
@@ -76,6 +123,6 @@
     "type": "string",
     "default": "image",
     "options": ["image", "markdown", "both"],
-    "hint": "image=深色实时监测图；markdown=文本；both=先图后文"
+    "hint": "image=渠道状态图（优先生图模型，否则本地渲染）；markdown=文本；both=先图后文"
   }
 }

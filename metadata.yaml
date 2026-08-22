@@ -1,8 +1,8 @@
 name: astrbot_plugin_sub2api_health
 display_name: Sub2API 渠道状态
-short_desc: 填写站点 URL 和 Key，生成 Sub2API 实时渠道状态图
-desc: 在插件配置填写 Sub2API 站点 URL 和面板 Key（JWT），或发送 /s2a URL Key，生成实时渠道可用性监测图。
-version: v0.4.0
+short_desc: 监测站点拉数据，独立生图渠道调用模型生成渠道状态图
+desc: 监测填站点 URL + 面板 JWT；另设生图渠道 URL + sk- Key + 模型名，调用你的生图模型生成渠道状态图。未配置或调用失败时回退本地 Pillow 图。
+version: v0.5.0
 author: liuwanwan
 repo: https://github.com/liuwanwan1/astrbot_plugin_sub2api_health
 astrbot_version: ">=4.10.4"
