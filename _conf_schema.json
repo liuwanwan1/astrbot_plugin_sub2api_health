@@ -57,5 +57,12 @@
     "default": "90m",
     "options": ["90m", "24h", "7d", "30d"],
     "hint": "仅当站点 channel_monitor_mode=v2 时生效"
+  },
+  "reply_style": {
+    "description": "回复样式",
+    "type": "string",
+    "default": "image",
+    "options": ["image", "markdown", "both"],
+    "hint": "image=深色监测图（类似 TokensFree 状态页）；markdown=QQ 可复制的 Markdown 文本；both=先图后文"
   }
 }
