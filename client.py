@@ -6,6 +6,7 @@ authenticated panel APIs. Public settings and /health do not require login.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse, urlunparse
@@ -99,6 +100,109 @@ def unwrap_envelope(payload: Any, status_code: int) -> Any:
     return payload
 
 
+def format_ms(value: Any) -> str:
+    """Match Sub2API WebUI: >=1000ms shown as seconds."""
+
+    if value is None:
+        return "-"
+    try:
+        ms = float(value)
+    except (TypeError, ValueError):
+        return "-"
+    if ms >= 1000:
+        return f"{ms / 1000:.1f}s"
+    return f"{int(round(ms))}ms"
+
+
+def format_pct(ratio: Any) -> str:
+    """Format a 0–1 ratio like the /monitor page (83.1%)."""
+
+    if ratio is None:
+        return "-"
+    try:
+        value = float(ratio) * 100
+    except (TypeError, ValueError):
+        return "-"
+    digits = 2 if abs(value) < 1 else 1
+    return f"{value:.{digits}f}%"
+
+
+def success_rate_from_error(error_rate: Any) -> str:
+    """WebUI success % is `1 - error_rate` (privacy-safe, no request counts)."""
+
+    if error_rate is None:
+        return "-"
+    try:
+        return format_pct(1.0 - float(error_rate))
+    except (TypeError, ValueError):
+        return "-"
+
+
+def health_label(health: dict[str, Any] | None) -> str:
+    """Map V2 score to /monitor legend: 健康 / 需关注 / 异常 / 无流量."""
+
+    health = health or {}
+    score = health.get("score")
+    overall = str(health.get("overall") or "").lower()
+    if score is None:
+        mapping = {
+            "healthy": "健康",
+            "warning": "需关注",
+            "critical": "异常",
+            "unknown": "无流量",
+        }
+        return mapping.get(overall, "无流量")
+    try:
+        n = float(score)
+    except (TypeError, ValueError):
+        return "无流量"
+    if n >= 80:
+        return f"健康({int(n)})"
+    if n >= 50:
+        return f"需关注({int(n)})"
+    return f"异常({int(n)})"
+
+
+def metrics_line(metrics: dict[str, Any] | None) -> str:
+    """成功率 / 首Token / 缓存率 — same columns as /monitor."""
+
+    metrics = metrics or {}
+    ttft = metrics.get("ttft") if isinstance(metrics.get("ttft"), dict) else {}
+    return (
+        f"成功率 {success_rate_from_error(metrics.get('error_rate'))} · "
+        f"首Token {format_ms(ttft.get('p50_ms'))} · "
+        f"缓存 {format_pct(metrics.get('cache_rate'))}"
+    )
+
+
+def row_from_v2_item(item: dict[str, Any], *, model_view: bool = False) -> ChannelRow:
+    """Turn a V2 matrix/model item into a chat row."""
+
+    if model_view:
+        title = " | ".join(
+            part
+            for part in (str(item.get("platform") or ""), str(item.get("model") or ""))
+            if part
+        )
+    else:
+        title = " / ".join(
+            part
+            for part in (
+                str(item.get("platform") or ""),
+                str(item.get("group_name") or ""),
+                str(item.get("model") or ""),
+            )
+            if part
+        )
+    health = item.get("health") if isinstance(item.get("health"), dict) else {}
+    metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
+    return ChannelRow(
+        title=title or "渠道",
+        status=health_label(health),
+        extra=metrics_line(metrics),
+    )
+
+
 @dataclass
 class SiteConfig:
     """One Sub2API deployment to query."""
@@ -135,7 +239,9 @@ class SiteReport:
     overall: str = ""
     auth_needed: bool = False
     error: str = ""
+    time_range: str = ""
     channels: list[ChannelRow] = field(default_factory=list)
+    models: list[ChannelRow] = field(default_factory=list)
 
 
 class Sub2APIClient:
@@ -280,7 +386,10 @@ class Sub2APIClient:
         """Query one Sub2API site: health, public flags, then channel status if logged in."""
 
         report = SiteReport(
-            site_name=site.display_name(), base_url=site.base_url, online=False
+            site_name=site.display_name(),
+            base_url=site.base_url,
+            online=False,
+            time_range=v2_range,
         )
         try:
             health = await self.health(site.base_url)
@@ -368,69 +477,33 @@ class Sub2APIClient:
     async def _fill_v2(
         self, report: SiteReport, base_url: str, token: str, time_range: str
     ) -> None:
-        snapshot = await self.v2_snapshot(base_url, token, time_range)
+        snapshot, matrix, models = await asyncio.gather(
+            self.v2_snapshot(base_url, token, time_range),
+            self.v2_matrix(base_url, token, time_range, group_by="platform_group"),
+            self.v2_models(base_url, token, time_range),
+        )
         health = snapshot.get("health") if isinstance(snapshot, dict) else {}
         metrics = snapshot.get("metrics") if isinstance(snapshot, dict) else {}
-        if isinstance(health, dict):
-            overall = str(health.get("overall") or "unknown")
-            score = health.get("score")
-            report.overall = overall if score is None else f"{overall}（评分 {score}）"
-        if isinstance(metrics, dict) and metrics:
-            err = metrics.get("error_rate")
-            extra = []
-            if err is not None:
-                extra.append(f"错误率 {float(err) * 100:.2f}%")
-            req = metrics.get("request_count")
-            if req is not None:
-                extra.append(f"请求 {req}")
-            ttft = metrics.get("ttft") if isinstance(metrics.get("ttft"), dict) else {}
-            if ttft.get("p50_ms") is not None:
-                extra.append(f"TTFT p50 {ttft['p50_ms']}ms")
-            if extra:
-                report.overall = (report.overall + " · " + " · ".join(extra)).strip(
-                    " ·"
-                )
+        if not isinstance(health, dict):
+            health = {}
+        if not isinstance(metrics, dict):
+            metrics = {}
+        kpis = metrics_line(metrics)
+        report.overall = f"{health_label(health)} · {kpis}"
 
-        matrix = await self.v2_matrix(
-            base_url, token, time_range, group_by="platform_group"
-        )
-        items = matrix.get("items") if isinstance(matrix, dict) else []
-        if not items:
-            models = await self.v2_models(base_url, token, time_range)
-            items = models.get("items") if isinstance(models, dict) else []
-        if not isinstance(items, list):
-            items = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            title = " / ".join(
-                part
-                for part in (
-                    str(item.get("platform") or ""),
-                    str(item.get("group_name") or ""),
-                    str(item.get("model") or ""),
-                )
-                if part
-            )
-            row_health = (
-                item.get("health") if isinstance(item.get("health"), dict) else {}
-            )
-            row_metrics = (
-                item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
-            )
-            status = str(row_health.get("overall") or "unknown")
-            extras = []
-            if row_health.get("score") is not None:
-                extras.append(f"评分 {row_health['score']}")
-            if row_metrics.get("error_rate") is not None:
-                extras.append(f"错误率 {float(row_metrics['error_rate']) * 100:.2f}%")
-            if row_metrics.get("request_count") is not None:
-                extras.append(f"请求 {row_metrics['request_count']}")
-            report.channels.append(
-                ChannelRow(
-                    title=title or "渠道", status=status, extra=" · ".join(extras)
-                )
-            )
+        matrix_items = matrix.get("items") if isinstance(matrix, dict) else []
+        if not isinstance(matrix_items, list):
+            matrix_items = []
+        for item in matrix_items:
+            if isinstance(item, dict):
+                report.channels.append(row_from_v2_item(item, model_view=False))
+
+        model_items = models.get("items") if isinstance(models, dict) else []
+        if not isinstance(model_items, list):
+            model_items = []
+        for item in model_items:
+            if isinstance(item, dict):
+                report.models.append(row_from_v2_item(item, model_view=True))
 
 
 def parse_sites(raw_sites: Any) -> list[SiteConfig]:
@@ -467,10 +540,24 @@ def parse_sites(raw_sites: Any) -> list[SiteConfig]:
     return sites
 
 
-def format_report(report: SiteReport) -> str:
-    """Render a SiteReport as chat text."""
+def _append_rows(
+    lines: list[str], heading: str, rows: list[ChannelRow], limit: int = 25
+) -> None:
+    if not rows:
+        return
+    lines.append(heading)
+    for row in rows[:limit]:
+        extra = f"  {row.extra}" if row.extra else ""
+        lines.append(f"- {row.title}  [{row.status}]{extra}")
+    if len(rows) > limit:
+        lines.append(f"... 还有 {len(rows) - limit} 条未显示")
 
-    lines = [f"【{report.site_name}】{report.base_url}"]
+
+def format_report(report: SiteReport) -> str:
+    """Render a SiteReport as chat text, matching /monitor columns."""
+
+    monitor_url = f"{report.base_url}/monitor"
+    lines = [f"【{report.site_name}】{monitor_url}"]
     if report.site_subtitle:
         lines.append(report.site_subtitle)
     online = "在线" if report.online else "离线"
@@ -478,22 +565,20 @@ def format_report(report: SiteReport) -> str:
         monitor = "未知"
     elif report.monitor_enabled:
         mode = report.monitor_mode or "?"
-        monitor = f"开启 ({mode})"
+        window = report.time_range or "90m"
+        monitor = f"开启 ({mode} · {window})"
     else:
         monitor = "关闭"
     lines.append(f"站点: {online} | 渠道监控: {monitor}")
     if report.overall:
         lines.append(f"整体: {report.overall}")
-    if report.channels:
-        lines.append("渠道:")
-        for row in report.channels[:40]:
-            extra = f"  {row.extra}" if row.extra else ""
-            lines.append(f"- {row.title}  [{row.status}]{extra}")
-        if len(report.channels) > 40:
-            lines.append(f"... 还有 {len(report.channels) - 40} 条未显示")
-    if report.auth_needed and not report.channels:
+    _append_rows(lines, "渠道:", report.channels)
+    _append_rows(lines, "模型:", report.models)
+    if report.auth_needed and not report.channels and not report.models:
         lines.append(
-            "渠道明细需要登录。请在插件配置中填写该站点的邮箱/密码，或 JWT access_token。"
+            "这就是网页 /monitor 上的渠道状态，需要普通用户登录后才能读取。\n"
+            "请在插件配置填写该站邮箱/密码（会自动换 JWT），"
+            "或从浏览器 Local Storage 的 auth_token 复制到 JWT。"
         )
     if report.error:
         lines.append(f"说明: {report.error}")
