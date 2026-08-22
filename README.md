@@ -25,7 +25,13 @@ AstrBot 插件：按站点 URL 查询 [Sub2API](https://github.com/Wei-Shaw/sub2
    - 顶部汇总：`GET /api/v1/channel-monitor-v2/snapshot`
    - **V1** 探活列表：`GET /api/v1/channel-monitors`
 
-输出字段与网页一致：成功率（`1 - error_rate`）、首 Token P50、缓存率、健康/需关注/异常/无流量。
+输出为 **深色监测图**（类似 TokensFree 状态页：分组、可用率、延迟、最近记录色块），也可在插件配置 `reply_style` 里改成 `markdown` 或 `both`。
+
+- `image`（默认）：发 PNG 监测图
+- `markdown`：发 Markdown 文本（关闭 AstrBot 长文本转图片）
+- `both`：先图后文
+
+QQ 官方机器人若已开通原生 Markdown 权限会渲染文本；NapCat / 协议端对 Markdown 显示为原文。监测图在各端都是普通图片。
 
 > 重要：Sub2API **没有公开的免登录渠道状态接口**。只填网址可以确认站点在线、监控开关和模式；要看到具体渠道（如 Claude/OpenAI 分组是否 healthy）必须用该站账号登录。
 
@@ -40,6 +46,7 @@ AstrBot 插件：按站点 URL 查询 [Sub2API](https://github.com/Wei-Shaw/sub2
 | 登录邮箱 / 密码 | 用于 `POST /api/v1/auth/login` |
 | JWT（可选） | 已有 `access_token` 时可直接填，优先于账号密码 |
 | V2 监控时间窗口 | `90m` / `24h` / `7d` / `30d` |
+| 回复样式 | `image`（默认，深色监测图）/ `markdown` / `both` |
 
 ## 开发
 
@@ -54,7 +61,7 @@ cd ~/astrbot && uv run main.py
 测试：
 
 ```bash
-python -m unittest tests/test_client.py
+python -m unittest tests/test_client.py tests/test_dashboard.py
 ```
 
-网络请求使用 `httpx`（异步），不使用 `requests`。
+网络请求使用 `httpx`（异步），不使用 `requests`。监测图使用 `pillow` 绘制，依赖已写入 `requirements.txt`。

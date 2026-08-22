@@ -35,12 +35,13 @@ commands (ruff, pytest, dashboard `pnpm dev`, etc.).
 
 ### Developing / testing this plugin
 
-1. Plugin files live at the repo root: `main.py`, `client.py`, `metadata.yaml`, `_conf_schema.json`, `requirements.txt`.
+1. Plugin files live at the repo root: `main.py`, `client.py`, `dashboard.py`, `metadata.yaml`, `_conf_schema.json`, `requirements.txt`.
 2. Load this repo into AstrBot:
    `ln -sfn /workspace ~/astrbot/data/plugins/astrbot_plugin_sub2api_health`, then restart `uv run main.py`.
    Confirm it loaded via the `Loading plugin astrbot_plugin_sub2api_health` line in the logs.
-3. Tests: from `/workspace` run `~/astrbot/.venv/bin/python -m unittest tests/test_client.py`
-   (includes a live hit to `https://www.deponia.me` public APIs).
+3. Tests: from `/workspace` run `~/astrbot/.venv/bin/python -m unittest tests/test_client.py tests/test_dashboard.py`
+   (includes a live hit to `https://www.deponia.me` public APIs). Pillow is required for dashboard tests.
 4. Trigger `/s2a https://www.deponia.me` in dashboard Chat at `http://localhost:6185`. Without site credentials the
-   reply should show the site is online and channel monitor is v2, plus a login reminder. A leftover `helloworld`
+   reply should show the site is online and channel monitor is v2, plus a login reminder. With credentials, the default
+   `reply_style=image` sends a TokensFree-style dark PNG. A leftover `helloworld`
    plugin may still exist under `~/astrbot/data/plugins/helloworld`.

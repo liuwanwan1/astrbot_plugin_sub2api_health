@@ -89,6 +89,24 @@ class FormatHelperTests(unittest.TestCase):
         self.assertEqual(health_label({"score": 88}), "健康(88)")
         self.assertEqual(health_label({"overall": "unknown"}), "无流量")
 
+    def test_sparkline_from_buckets(self):
+        from client import sparkline_from_buckets
+
+        self.assertEqual(sparkline_from_buckets(None), [])
+        self.assertEqual(
+            sparkline_from_buckets(
+                [
+                    {"health": {"score": 90}},
+                    {"health": {"score": 61}},
+                    {"health": {"score": 20}},
+                    {"health": {"overall": "unknown"}},
+                ]
+            ),
+            ["ok", "warn", "bad", "none"],
+        )
+        long = [{"health": {"score": 90}}] * 40
+        self.assertEqual(len(sparkline_from_buckets(long)), 30)
+
 
 class FormatReportTests(unittest.TestCase):
     def test_auth_needed_message(self):
@@ -104,10 +122,11 @@ class FormatReportTests(unittest.TestCase):
                 auth_needed=True,
             )
         )
-        self.assertIn("deponia.me", text)
-        self.assertIn("开启 (v2 · 90m)", text)
-        self.assertIn("/monitor", text)
+        self.assertIn("# deponia.me", text)
+        self.assertIn("[打开渠道状态页](https://www.deponia.me/monitor)", text)
+        self.assertIn("**渠道监控**：开启 (v2 · 90m)", text)
         self.assertIn("普通用户登录", text)
+        self.assertTrue(text.endswith("\n"))
 
 
 class LiveDeponiaTests(unittest.IsolatedAsyncioTestCase):
@@ -139,7 +158,7 @@ class LiveDeponiaTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(report.auth_needed)
         self.assertFalse(report.channels)
         text = format_report(report)
-        self.assertIn("https://www.deponia.me/monitor", text)
+        self.assertIn("[打开渠道状态页](https://www.deponia.me/monitor)", text)
         self.assertIn("普通用户登录", text)
 
 
@@ -167,22 +186,34 @@ class QuerySiteMockTests(unittest.IsolatedAsyncioTestCase):
                 },
             }
         )
-        client.v2_matrix = AsyncMock(
-            return_value={
-                "items": [
-                    {
-                        "platform": "openai",
-                        "group_name": "PLUS PRO 混池, plus居多",
-                        "health": {"overall": "healthy", "score": 92},
-                        "metrics": {
-                            "error_rate": 0.0,
-                            "cache_rate": 0.945,
-                            "ttft": {"p50_ms": 5000},
-                        },
-                    }
-                ]
+
+        async def fake_matrix(_base, _token, _range, group_by="platform_group"):
+            channel = {
+                "platform": "openai",
+                "group_name": "PLUS PRO 混池, plus居多",
+                "health": {"overall": "healthy", "score": 92},
+                "metrics": {
+                    "error_rate": 0.0,
+                    "cache_rate": 0.945,
+                    "ttft": {"p50_ms": 5000},
+                },
             }
-        )
+            if group_by == "platform_group_model":
+                return {
+                    "items": [
+                        {
+                            **channel,
+                            "model": "gpt-5.6-sol",
+                            "buckets": [
+                                {"health": {"score": 90}},
+                                {"health": {"score": 40}},
+                            ],
+                        }
+                    ]
+                }
+            return {"items": [channel]}
+
+        client.v2_matrix = AsyncMock(side_effect=fake_matrix)
         client.v2_models = AsyncMock(
             return_value={
                 "items": [
@@ -203,12 +234,21 @@ class QuerySiteMockTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(report.channels), 1)
         self.assertEqual(report.channels[0].title, "openai / PLUS PRO 混池, plus居多")
         text = format_report(report)
+        self.assertIn("# demo", text)
+        self.assertIn("## 渠道", text)
+        self.assertIn("## 模型", text)
         self.assertIn("成功率 83.1%", text)
         self.assertIn("首Token 5.0s", text)
         self.assertIn("缓存 93.0%", text)
         self.assertIn("健康(92)", text)
-        self.assertIn("openai | gpt-5.6-sol", text)
+        self.assertIn("`openai | gpt-5.6-sol`", text)
         self.assertIn("需关注(61)", text)
+        self.assertTrue(text.endswith("\n"))
+        self.assertEqual(len(report.dashboard_rows), 1)
+        self.assertEqual(report.dashboard_rows[0].model, "gpt-5.6-sol")
+        self.assertEqual(report.dashboard_rows[0].sparkline, ["ok", "bad"])
+        self.assertAlmostEqual(report.success_rate, 0.831)
+        self.assertEqual(report.latency_ms, 5000.0)
 
 
 if __name__ == "__main__":
